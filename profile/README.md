@@ -22,14 +22,14 @@ En el portal podés explorar lugares y localidades en un mapa, consultar la agen
 
 ## Equipo
 
-| Integrante | Rol |
-| --- | --- |
-| **Julio Herrera** | Liderazgo del proyecto, frontend y seguridad |
-| **Mauricio Santana** | Base de datos |
-| **Victor Camano** | Backend |
-| **Carlos Morales** | Backend y pruebas |
-| **Regina Valeiron** | Documentación y diagramas |
-| **Tania Guzzo** | Documentación y diseño UX/UI |
+| Integrante | Rol | GitHub |
+| --- | --- | --- |
+| **Julio Herrera** | Liderazgo del proyecto, frontend y seguridad | [@JulioHerrera04](https://github.com/JulioHerrera04) |
+| **Mauricio Santana** | Base de datos | [@Mauri429](https://github.com/Mauri429) |
+| **Victor Camano** | Backend | [@victorchagas23](https://github.com/victorchagas23) |
+| **Carlos Morales** | Backend y pruebas | [@baa4ts](https://github.com/baa4ts) · [@cg-morales](https://github.com/cg-morales) |
+| **Regina Valeiron** | Documentación y diagramas | [@gruporedes1](https://github.com/gruporedes1) |
+| **Tania Guzzo** | Documentación y diseño UX/UI | [@guzzotania11-ops](https://github.com/guzzotania11-ops) |
 
 ## Sección técnica
 
@@ -41,4 +41,10 @@ En el portal podés explorar lugares y localidades en un mapa, consultar la agen
 | **Alojamiento** | <img src="https://svgl.app/library/cloudflare.svg" width="20" height="20" alt=""> Vercel y Cloudflare Workers |
 | [**Entorno local**](https://github.com/Turismo-Cerro-Largo/.github#arranque-local) | <img src="https://svgl.app/library/docker.svg" width="20" height="20" alt=""> Docker Compose, Node.js y HAProxy |
 
-[Documentación técnica completa](https://github.com/Turismo-Cerro-Largo/.github#sección-técnica) · [Logos por SVGL](https://svgl.app/)
+### Cómo se integran
+
+Vercel sirve el portal de SvelteKit y reenvía las solicitudes de la API al Worker de Cloudflare. La API consulta PostgreSQL mediante Prisma e Hyperdrive y controla la lectura de archivos en Supabase Storage. En localhost, Docker Compose levanta los servicios y HAProxy dirige las peticiones.
+
+Mapbox muestra los destinos y eventos, Nominatim ayuda a completar direcciones y Radio Browser aporta las emisoras. Turnstile protege los formularios, Google OAuth permite iniciar sesión y Gmail entrega los correos de verificación y recuperación.
+
+[Lista completa de tecnologías](https://github.com/Turismo-Cerro-Largo/.github#tecnologías) · [Detalle de las integraciones](https://github.com/Turismo-Cerro-Largo/.github#cómo-se-integran) · [Logos por SVGL](https://svgl.app/)
