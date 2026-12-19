@@ -5,14 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       frontend_sha:
-        description: Commit de frontend a probar. Vacío usa versions.env.
+        description: Commit de frontend a probar. Vacío usa .env.example.
         type: string
       backend_sha:
-        description: Commit de backend a probar. Vacío usa versions.env.
+        description: Commit de backend a probar. Vacío usa .env.example.
         type: string
 permissions:
   contents: read
-  packages: read
 jobs:
   integrar:
     runs-on: ubuntu-latest
@@ -23,38 +22,42 @@ jobs:
         acceso: [https, localhost]
     steps:
       - uses: actions/checkout@v4
-      - name: Acceder al registro de imágenes
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin ||
-            echo 'GHCR no está disponible. Se usarán los repositorios de origen.'
-      - name: Preparar entorno y certificado de prueba
-        if: matrix.acceso == 'https'
+      - name: Copiar la configuración local
         env:
           INPUT_FRONTEND: ${{ inputs.frontend_sha }}
           INPUT_BACKEND: ${{ inputs.backend_sha }}
         run: |
-          source versions.env
-          export FRONTEND_SHA="${INPUT_FRONTEND:-$FRONTEND_SHA}"
-          export BACKEND_SHA="${INPUT_BACKEND:-$BACKEND_SHA}"
-          bash scripts/entorno-ci.sh
-      - name: Descargar imágenes o construir los commits seleccionados
+          cp .env.example .env
+          if [[ -n "$INPUT_FRONTEND" ]]; then
+            [[ "$INPUT_FRONTEND" =~ ^[0-9a-f]{40}$ ]]
+            sed -i "s/^FRONTEND_SHA=.*/FRONTEND_SHA=$INPUT_FRONTEND/" .env
+          fi
+          if [[ -n "$INPUT_BACKEND" ]]; then
+            [[ "$INPUT_BACKEND" =~ ^[0-9a-f]{40}$ ]]
+            sed -i "s/^BACKEND_SHA=.*/BACKEND_SHA=$INPUT_BACKEND/" .env
+          fi
+      - name: Preparar certificado y secretos para HTTPS
         if: matrix.acceso == 'https'
         run: |
-          set -a
-          source .env
-          set +a
-          bash scripts/preparar-imagenes.sh
-      - name: Levantar PostgreSQL, frontend, backend y HAProxy
-        if: matrix.acceso == 'https'
-        run: docker compose up --build -d --wait --wait-timeout 180
-      - name: Ejecutar la instalación local desde cero
-        if: matrix.acceso == 'localhost'
-        env:
-          FRONTEND_SHA: ${{ inputs.frontend_sha }}
-          BACKEND_SHA: ${{ inputs.backend_sha }}
-        run: bash scripts/iniciar-local.sh
+          umask 077
+          mkdir -p tls
+          openssl req -x509 -sha256 -newkey rsa:2048 -nodes -days 1 \
+            -subj /CN=cerrolargo.test -addext subjectAltName=DNS:cerrolargo.test \
+            -keyout tls/key.pem -out tls/ca.crt
+          cat tls/ca.crt tls/key.pem > tls/haproxy.pem
+          chmod 644 tls/ca.crt
+          sed -i '/^PUBLIC_HOST=/d; /^PUBLIC_ORIGIN=/d; /^COOKIE_SECRET=/d; /^PROXY_IP_SECRET=/d; /^POSTGRES_PASSWORD=/d; /^APP_DB_PASSWORD=/d' .env
+          cat >> .env <<EOF
+          COMPOSE_FILE=compose.yaml:compose.https.yaml
+          PUBLIC_HOST=cerrolargo.test
+          PUBLIC_ORIGIN=https://cerrolargo.test:8443
+          COOKIE_SECRET=$(openssl rand -hex 32)
+          PROXY_IP_SECRET=$(openssl rand -hex 32)
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          APP_DB_PASSWORD=$(openssl rand -hex 32)
+          EOF
+      - name: Levantar los servicios
+        run: docker compose up -d
       - name: Verificar recorrido completo
         run: |
           if [[ "${{ matrix.acceso }}" == localhost ]]; then

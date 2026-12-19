@@ -1,0 +1,22 @@
+services:
+  backend:
+    environment:
+      NODE_ENV: production
+
+  frontend:
+    environment:
+      API_URL: https://${PUBLIC_HOST:?Falta PUBLIC_HOST}:8443
+    volumes:
+      - ./tls/ca.crt:/tls/ca.crt:ro
+
+  proxy:
+    environment:
+      HAPROXY_HTTP_LOCAL: '0'
+    ports: !override
+      - "${BIND_IP:-127.0.0.1}:${HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./tls/haproxy.pem:/tls/haproxy.pem:ro
+    networks:
+      web:
+        aliases:
+          - ${PUBLIC_HOST:?Falta PUBLIC_HOST}

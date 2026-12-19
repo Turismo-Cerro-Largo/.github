@@ -1,29 +1,24 @@
-name: cerrolargo360
-
-x-backend: &backend
-  image: ghcr.io/turismo-cerro-largo/backend:${BACKEND_SHA:?Falta BACKEND_SHA}
-  environment: &backend-env
-    NODE_ENV: production
-    DATABASE_URL: postgresql://cerrolargo:${APP_DB_PASSWORD:?Falta APP_DB_PASSWORD}@db:5432/turismo
-    COOKIE_SECRET: ${COOKIE_SECRET:?Falta COOKIE_SECRET}
-    APP_PUBLIC_URL: ${PUBLIC_ORIGIN:?Falta PUBLIC_ORIGIN}
-    APP_ORIGINS: ${PUBLIC_ORIGIN:?Falta PUBLIC_ORIGIN}
-    GOOGLE_REDIRECT_URI: ${PUBLIC_ORIGIN:?Falta PUBLIC_ORIGIN}/api/auth/google
-    GOOGLE_REDIRECT_FRONTEND: ${PUBLIC_ORIGIN:?Falta PUBLIC_ORIGIN}
-    GOOGLE_ID: ${GOOGLE_ID:-}
-    GOOGLE_SECRET: ${GOOGLE_SECRET:-}
-    PROXY_IP_SECRET: ${PROXY_IP_SECRET:?Falta PROXY_IP_SECRET}
-    TURNSTILE_HOSTNAME: ${PUBLIC_HOST:?Falta PUBLIC_HOST}
-    TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
-    SUPABASE_URL: ${SUPABASE_URL:-}
-    SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
-    SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET:-cerro-largo-files}
-    MAIL_MODE: ${MAIL_MODE:-gmail}
-    GMAIL_USER: ${GMAIL_USER:-}
-    GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
-  security_opt: [no-new-privileges:true]
+name: cerrolargo360local
 
 services:
+  certificado:
+    build: ./proxy/certificado
+    network_mode: none
+    volumes:
+      - certificado:/tls
+    command:
+      - sh
+      - -ec
+      - |
+        if [ -s /tls/haproxy.pem ] && [ -s /tls/ca.crt ]; then exit 0; fi
+        umask 077
+        openssl req -x509 -sha256 -newkey rsa:2048 -nodes -days 3650 \
+          -subj /CN=cerrolargo.test -addext subjectAltName=DNS:cerrolargo.test \
+          -keyout /tmp/haproxy.key -out /tmp/haproxy.crt
+        cat /tmp/haproxy.crt /tmp/haproxy.key > /tls/haproxy.pem
+        install -m 644 /tmp/haproxy.crt /tls/ca.crt
+    security_opt: [no-new-privileges:true]
+
   db:
     build: ./db
     environment:
@@ -41,9 +36,30 @@ services:
       retries: 20
     restart: unless-stopped
 
-  migraciones:
-    <<: *backend
-    networks: [datos]
+  backend:
+    build:
+      context: "https://github.com/Turismo-Cerro-Largo/backend.git#${BACKEND_SHA:?Falta BACKEND_SHA}"
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://cerrolargo:${APP_DB_PASSWORD:?Falta APP_DB_PASSWORD}@db:5432/turismo
+      COOKIE_SECRET: ${COOKIE_SECRET:?Falta COOKIE_SECRET}
+      APP_PUBLIC_URL: ${PUBLIC_ORIGIN:-http://localhost:5173}
+      APP_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:5173}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-${PUBLIC_ORIGIN:-http://localhost:5173}/api/auth/google}
+      GOOGLE_REDIRECT_FRONTEND: ${PUBLIC_ORIGIN:-http://localhost:5173}
+      GOOGLE_ID: ${GOOGLE_ID:-}
+      GOOGLE_SECRET: ${GOOGLE_SECRET:-}
+      PROXY_IP_SECRET: ${PROXY_IP_SECRET:?Falta PROXY_IP_SECRET}
+      TURNSTILE_HOSTNAME: ${PUBLIC_HOST:-localhost}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
+      SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET:-cerro-largo-files}
+      MAIL_MODE: ${MAIL_MODE:-gmail}
+      GMAIL_USER: ${GMAIL_USER:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+    networks: [web, datos]
+    security_opt: [no-new-privileges:true]
     depends_on:
       db:
         condition: service_healthy
@@ -53,13 +69,7 @@ services:
       - |
         node node_modules/prisma/build/index.js migrate deploy --config prisma7.config.ts
         node node_modules/prisma/build/index.js db execute --config prisma7.config.ts --file docker/limites.sql
-
-  backend:
-    <<: *backend
-    networks: [web, datos]
-    depends_on:
-      migraciones:
-        condition: service_completed_successfully
+        exec node dist/docker.js
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/categorias').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
@@ -68,16 +78,20 @@ services:
     restart: unless-stopped
 
   frontend:
-    image: ghcr.io/turismo-cerro-largo/frontend:${FRONTEND_SHA:?Falta FRONTEND_SHA}
+    build:
+      context: "https://github.com/Turismo-Cerro-Largo/frontend.git#${FRONTEND_SHA:?Falta FRONTEND_SHA}"
     environment:
-      ORIGIN: ${PUBLIC_ORIGIN:?Falta PUBLIC_ORIGIN}
-      API_URL: https://${PUBLIC_HOST:?Falta PUBLIC_HOST}:8443
+      ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:5173}
+      API_URL: https://cerrolargo.test:8443
       NODE_EXTRA_CA_CERTS: /tls/ca.crt
       PUBLIC_MAPBOX_TOKEN: ${PUBLIC_MAPBOX_TOKEN:-}
       PUBLIC_TURNSTILE_SITE_KEY: ${PUBLIC_TURNSTILE_SITE_KEY:-}
       GEOCODING_REVERSE_URL: ${GEOCODING_REVERSE_URL:-}
     volumes:
-      - ./tls/ca.crt:/tls/ca.crt:ro
+      - certificado:/tls:ro
+    depends_on:
+      certificado:
+        condition: service_completed_successfully
     networks: [web]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
@@ -85,15 +99,16 @@ services:
   proxy:
     build: ./proxy
     environment:
+      HAPROXY_HTTP_LOCAL: '1'
       PROXY_IP_SECRET: ${PROXY_IP_SECRET:?Falta PROXY_IP_SECRET}
     ports:
-      - "${BIND_IP:-127.0.0.1}:${HTTPS_PORT:-8443}:8443"
+      - "127.0.0.1:${HTTP_PORT:-5173}:8080"
     volumes:
-      - ./tls/haproxy.pem:/tls/haproxy.pem:ro
+      - certificado:/tls:ro
     networks:
       web:
         aliases:
-          - ${PUBLIC_HOST:?Falta PUBLIC_HOST}
+          - cerrolargo.test
     depends_on:
       backend:
         condition: service_healthy
@@ -109,3 +124,4 @@ networks:
 
 volumes:
   datos:
+  certificado:
