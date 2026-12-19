@@ -32,20 +32,12 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin ||
+            echo 'GHCR no está disponible. Se usarán los repositorios de origen.'
+          set -a
           source .env
-          for repo in frontend backend; do
-            sha=$FRONTEND_SHA
-            if [[ "$repo" == backend ]]; then sha=$BACKEND_SHA; fi
-            image="ghcr.io/turismo-cerro-largo/$repo:$sha"
-            if docker pull "$image"; then continue; fi
-            mkdir -p ".fuentes/$repo"
-            git -C ".fuentes/$repo" init --quiet
-            git -C ".fuentes/$repo" fetch --depth 1 "https://github.com/Turismo-Cerro-Largo/$repo.git" "$sha"
-            git -C ".fuentes/$repo" checkout --detach FETCH_HEAD
-            test "$(git -C ".fuentes/$repo" rev-parse HEAD)" = "$sha"
-            docker build -t "$image" ".fuentes/$repo"
-          done
+          set +a
+          bash scripts/preparar-imagenes.sh
       - name: Levantar PostgreSQL, frontend, backend y HAProxy
         run: docker compose up --build -d --wait --wait-timeout 180
       - name: Verificar recorrido completo

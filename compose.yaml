@@ -50,7 +50,9 @@ services:
     command:
       - sh
       - -ec
-      - pnpm orm:deploy && pnpm exec prisma db execute --config prisma7.config.ts --file docker/limites.sql
+      - |
+        node node_modules/prisma/build/index.js migrate deploy --config prisma7.config.ts
+        node node_modules/prisma/build/index.js db execute --config prisma7.config.ts --file docker/limites.sql
 
   backend:
     <<: *backend
