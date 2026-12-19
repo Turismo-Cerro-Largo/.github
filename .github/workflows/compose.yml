@@ -17,9 +17,20 @@ jobs:
   integrar:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        acceso: [https, localhost]
     steps:
       - uses: actions/checkout@v4
+      - name: Acceder al registro de imágenes
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin ||
+            echo 'GHCR no está disponible. Se usarán los repositorios de origen.'
       - name: Preparar entorno y certificado de prueba
+        if: matrix.acceso == 'https'
         env:
           INPUT_FRONTEND: ${{ inputs.frontend_sha }}
           INPUT_BACKEND: ${{ inputs.backend_sha }}
@@ -29,22 +40,33 @@ jobs:
           export BACKEND_SHA="${INPUT_BACKEND:-$BACKEND_SHA}"
           bash scripts/entorno-ci.sh
       - name: Descargar imágenes o construir los commits seleccionados
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        if: matrix.acceso == 'https'
         run: |
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin ||
-            echo 'GHCR no está disponible. Se usarán los repositorios de origen.'
           set -a
           source .env
           set +a
           bash scripts/preparar-imagenes.sh
       - name: Levantar PostgreSQL, frontend, backend y HAProxy
+        if: matrix.acceso == 'https'
         run: docker compose up --build -d --wait --wait-timeout 180
+      - name: Ejecutar la instalación local desde cero
+        if: matrix.acceso == 'localhost'
+        env:
+          FRONTEND_SHA: ${{ inputs.frontend_sha }}
+          BACKEND_SHA: ${{ inputs.backend_sha }}
+        run: bash scripts/iniciar-local.sh
       - name: Verificar recorrido completo
-        run: bash scripts/comprobar.sh
+        run: |
+          if [[ "${{ matrix.acceso }}" == localhost ]]; then
+            bash scripts/comprobar.sh http://localhost:5173
+          else
+            bash scripts/comprobar.sh
+          fi
       - name: Mostrar logs si falla la prueba
         if: failure()
-        run: docker compose logs --no-color --tail=120
+        run: |
+          if [[ -f .env ]]; then docker compose logs --no-color --tail=120; fi
       - name: Liberar recursos
         if: always()
-        run: docker compose down --volumes
+        run: |
+          if [[ -f .env ]]; then docker compose down --volumes; fi

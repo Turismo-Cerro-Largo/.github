@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-origen=https://cerrolargo.test:8443
-curl_local=(curl --silent --show-error --max-time 15 --cacert tls/ca.crt
-  --resolve cerrolargo.test:8443:127.0.0.1)
+origen=${1:-https://cerrolargo.test:8443}
+curl_local=(curl --silent --show-error --max-time 15)
+if [[ "$origen" == https://cerrolargo.test:8443 ]]; then
+  curl_local+=(--cacert tls/ca.crt --resolve cerrolargo.test:8443:127.0.0.1)
+fi
 temporal=$(mktemp -d)
 trap 'rm -rf "$temporal"' EXIT
 trap 'echo "Falló la comprobación de ${paso:-inicio}."' ERR

@@ -5,4 +5,4 @@ Portal turístico de Cerro Largo, Uruguay. Reúne lugares, localidades, eventos,
 - [Sitio web](https://cerrolargo360.vercel.app/)
 - [Frontend](https://github.com/Turismo-Cerro-Largo/frontend)
 - [Backend](https://github.com/Turismo-Cerro-Largo/backend)
-- [Docker Compose y guía de instalación](https://github.com/Turismo-Cerro-Largo/.github)
+- [Ejecutar en localhost con Docker Compose](https://github.com/Turismo-Cerro-Largo/.github#arranque-local)
